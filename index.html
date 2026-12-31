@@ -2498,24 +2498,49 @@ function save(name,data,type){const a=document.createElement('a');a.href=typeof 
 const cap=document.createElement('div');cap.id='scap';cap.hidden=true;$('s3d').appendChild(cap);
 let tour=null,voice=true,tg=null;
 const hush=()=>window.speechSynthesis&&speechSynthesis.cancel();
-// Prefer an installed Indian-English voice and keep narration settings consistent.
-// Browser voice inventories differ by device; prerecorded audio is required for an exact cross-device match.
+// Female / male narration. Browsers do not report a voice's gender, so it is guessed from the voice name.
+const FEM=/female|\b(heera|neerja|swara|kalpana|veena|isha|sangeeta|zira|samantha|aria|jenny|sonia|libby|natasha|karen|moira|tessa|victoria|hazel|susan|catherine)\b|google us english/i;
+const MAL=/\bmale\b|\b(ravi|prabhat|rishi|hemant|madhur|david|mark|george|guy|ryan|daniel|alex|fred|james|william|christopher|eric)\b/i;
+let vSex='female',vName='';
+try{vSex=localStorage.getItem('vSex')||vSex;vName=localStorage.getItem('vName')||''}catch(e){}
+const enVoices=()=>('speechSynthesis' in window?speechSynthesis.getVoices():[]).filter(v=>/^en/i.test(v.lang));
+const inIN=v=>/^en[-_]IN/i.test(v.lang);
+function chooseVoice(){
+ const all=enVoices().sort((a,b)=>inIN(b)-inIN(a));
+ const picked=all.find(v=>v.name===vName);
+ if(picked)return{v:picked,pitch:1};
+ const match=all.find(v=>(vSex==='female'?FEM:MAL).test(v.name));
+ if(match)return{v:match,pitch:1};
+ // No voice of that gender found by name: use the default and shift its pitch.
+ return{v:all[0],pitch:vSex==='female'?1.25:.7,approx:true};
+}
 function speakNarration(text,rate=1){
  if(!voice||!('speechSynthesis' in window))return;
  const synth=window.speechSynthesis;
  synth.cancel();
  const u=new SpeechSynthesisUtterance(String(text).replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' '));
- const voices=synth.getVoices();
- const norm=x=>(x||'').toLowerCase();
- const preferred=voices.find(v=>norm(v.lang)==='en-in')
-  ||voices.find(v=>/indian|india/i.test(v.name)&&norm(v.lang).startsWith('en'))
-  ||voices.find(v=>norm(v.lang).startsWith('en-in'))
-  ||voices.find(v=>norm(v.lang).startsWith('en'));
- if(preferred)u.voice=preferred;
- u.lang='en-IN';u.rate=rate;u.pitch=1;u.volume=1;
+ const c=chooseVoice();
+ if(c.v)u.voice=c.v;
+ u.lang=c.v?c.v.lang:'en-IN';u.rate=rate;u.pitch=c.pitch;u.volume=1;
  synth.speak(u);
 }
-if('speechSynthesis' in window){window.speechSynthesis.getVoices();window.speechSynthesis.onvoiceschanged=()=>window.speechSynthesis.getVoices();}
+const vBoxes=[];
+function fillVoices(){const all=enVoices(),c=chooseVoice();vBoxes.forEach(b=>{
+ b.sex.value=vSex;
+ b.list.replaceChildren(new Option('Automatic voice',''),...all.map(v=>new Option(v.name+' ('+v.lang+')',v.name)));
+ b.list.value=all.some(v=>v.name===vName)?vName:'';
+ b.note.textContent=c.approx?'No '+vSex+' voice recognised; changing pitch instead.':''})}
+function voiceControl(parent){
+ const box=document.createElement('span'),sex=document.createElement('select'),list=document.createElement('select'),test=document.createElement('button'),note=document.createElement('small');
+ sex.setAttribute('aria-label','Narrator: female or male');sex.append(new Option('Female voice','female'),new Option('Male voice','male'));
+ list.setAttribute('aria-label','Exact voice on this device');list.style.maxWidth='190px';
+ test.type='button';test.textContent='Test voice';
+ const keep=()=>{try{localStorage.setItem('vSex',vSex);localStorage.setItem('vName',vName)}catch(e){}fillVoices()};
+ sex.onchange=()=>{vSex=sex.value;vName='';keep()};
+ list.onchange=()=>{vName=list.value;keep()};
+ test.onclick=()=>{const was=voice;voice=true;speakNarration('This is the narrator voice for the treatment plant tour.');voice=was};
+ box.append(sex,list,test,note);parent.appendChild(box);vBoxes.push({sex,list,note});fillVoices()}
+if('speechSynthesis' in window)speechSynthesis.addEventListener('voiceschanged',fillVoices);
 function endTour(){flow.hidden=true;if(!tour)return;hush();sc.remove(tg);opt.glass=tour.glass;tour=null;cap.hidden=true;play=false;apply()}
 function stage(i){const glass=tour?tour.glass:opt.glass;hush();if(tg)sc.remove(tg);tg=new THREE.Group();sc.add(tg);
  const n=items.length;i=Math.max(0,Math.min(n-1,i));opt.glass=true;opt.ex=false;opt.cut=false;info(i);
@@ -2707,6 +2732,7 @@ GLB:()=>new THREE.GLTFExporter().parse(root,b=>save(g+'.glb',b,'model/gltf-binar
 const groups=[['Water','Wastewater'],['🔬 How it works','🎬 Film','▶ Play tour','Pause','Restart','Previous stage','Next stage','Voice: on','Flow arrows','Flow diagram'],['Isometric','Top / layout','Front','Side','Reset camera'],['Dimensions','Transparent','Cutaway / section','Exploded','Scale: actual','Sludge & air lines'],['Screenshot / drawing','Dimension CSV','Report / PDF','GLB']];
 groups.forEach(a=>{const s=document.createElement('span');a.forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{if(/Isometric|Top|Front|Side|Exploded|Cutaway|Scale|Water|Report|GLB/.test(n))endTour();acts[n](b);if(['Dimensions','Transparent','Cutaway / section','Exploded','Sludge & air lines'].includes(n)){apply();b.setAttribute('aria-pressed',n==='Dimensions'?opt.dim:n==='Transparent'?opt.glass:n==='Exploded'?opt.ex:n==='Sludge & air lines'?opt.side:opt.cut)}};s.appendChild(b)});$('sbtn').appendChild(s)});
 const sel_=document.createElement('select');sel_.setAttribute('aria-label','Playback speed');sel_.innerHTML=[.5,1,1.5,2,3].map(v=>'<option value='+v+(v===1?' selected':'')+'>Speed '+v+'×</option>').join('');sel_.onchange=()=>spd=+sel_.value;$('sbtn').appendChild(sel_);
+voiceControl($('sbtn'));voiceControl(vw.lastChild);voiceControl($('hf').parentNode);
 let down;ren.domElement.onpointerdown=e=>down=[e.clientX,e.clientY];ren.domElement.onpointerup=e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const r=ren.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},cam);const h=ray.intersectObjects(items.map(i=>i.G),true).find(h=>h.object.isMesh);if(h)endTour(),info(items.findIndex(i=>{let o=h.object;while(o&&o!==i.G)o=o.parent;return !!o}))};
 let last=0;(function loop(now=0){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;const k=[...document.querySelectorAll('input[id^=i_]')].map(i=>i.value)+cur;if(k!==key){endFilm();const sw=g!==cur;key=k;if(sw){endTour();sel=-1;$('sinfo').hidden=true}build();if(sw)view('iso');else if(tour)stage(tour.i)}
 const w=$('s3d').clientWidth,h=$('s3d').clientHeight;if(ren.domElement.width!==Math.floor(w*ren.getPixelRatio())){ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
@@ -2718,4 +2744,4 @@ view('iso');
 })();
 </script>
 <style>#smic,#sflow{position:absolute;background:#fff;border:2px solid #14586b;border-radius:6px;color:#102a33}#smic{right:8px;top:8px;width:220px;font-size:12px;padding:4px}#smic canvas{width:100%}#sflow{inset:6%;padding:16px;overflow:auto;line-height:2.4;z-index:3}#sflow span{border:1px solid #14586b;border-radius:4px;padding:3px 7px;white-space:nowrap}#sflow .ok{background:#c8f0c0}#sflow .sl{background:#e8d5c0}#scap i{display:inline-block;width:26px;height:14px;border:1px solid #333;vertical-align:middle}[hidden]{display:none!important}</style><style>#vid{position:fixed;inset:0;z-index:999;background:#06121c;display:flex;flex-direction:column;align-items:center;justify-content:center}#vid canvas{height:calc(100vh - 70px);max-width:100vw;aspect-ratio:9/16;object-fit:contain}#vid p{margin:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}#vid button{padding:7px 12px;cursor:pointer}</style></body></html>
-Displaying Water_Wastewater_Engineering_Design_Calculator_Updated.html.
+Displaying Water_Wastewater_Engineering_Design_Calculator_Updated (1).html.
